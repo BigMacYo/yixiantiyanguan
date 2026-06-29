@@ -1,0 +1,23 @@
+.DS_Store
+
+# Java / Maven
+yxtyg-admin/target/
+*.class
+
+# Node
+yxtyg-web/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local runtime artifacts
+.playwright-cli/
+output/
+tmp/
+
+# IDE
+.idea/
+.vscode/
+
+# Logs
+*.log

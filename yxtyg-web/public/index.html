@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>一线体验官专项数据分析系统</title>
+  <link rel="stylesheet" href="/vendor/element-ui/index.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" v-cloak>
+    <section v-if="!currentUser" class="login-shell">
+      <div class="login-panel">
+        <div>
+          <p class="eyebrow">YXTYG</p>
+          <h1>一线体验官专项数据分析系统</h1>
+          <p class="login-copy">工作量核定、催办跟踪、核减统计集中处理。</p>
+        </div>
+        <el-form :model="loginForm" label-position="top" @submit.native.prevent="login">
+          <el-form-item label="用户名">
+            <el-input v-model.trim="loginForm.username" placeholder="admin / dev / pm_zhang / pm_li"></el-input>
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model.trim="loginForm.password" show-password placeholder="admin123 / dev123 / 123456"></el-input>
+          </el-form-item>
+          <el-button type="primary" class="full-button" :loading="loading" @click="login">登录</el-button>
+        </el-form>
+        <div class="quick-logins">
+          <el-button size="mini" @click="quickLogin('admin','admin123')">系统管理员</el-button>
+          <el-button size="mini" @click="quickLogin('dev','dev123')">开发管理员</el-button>
+          <el-button size="mini" @click="quickLogin('pm_zhang','123456')">张产品</el-button>
+        </div>
+      </div>
+    </section>
+
+    <section v-else class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">一</span>
+          <div>
+            <strong>一线体验官</strong>
+            <small>{{ roleLabel(currentUser.role) }}</small>
+          </div>
+        </div>
+        <el-menu :default-active="activeTab" class="side-menu" @select="activeTab = $event">
+          <el-menu-item index="dashboard"><i class="el-icon-data-analysis"></i><span>数据看板</span></el-menu-item>
+          <el-menu-item index="demands"><i class="el-icon-document"></i><span>需求管理</span></el-menu-item>
+          <el-menu-item index="reminders"><i class="el-icon-bell"></i><span>催办记录</span></el-menu-item>
+          <el-menu-item v-if="currentUser.role === 'SYS_ADMIN'" index="users"><i class="el-icon-user"></i><span>用户权限</span></el-menu-item>
+        </el-menu>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <h2>{{ pageTitle }}</h2>
+            <p>{{ currentUser.displayName }} · {{ currentUser.username }}</p>
+          </div>
+          <el-button icon="el-icon-switch-button" @click="logout">退出</el-button>
+        </header>
+
+        <section v-show="activeTab === 'dashboard'" class="content-section">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <span>全部需求</span>
+              <strong>{{ summary.totalCount || 0 }}</strong>
+            </div>
+            <div class="metric-card pending">
+              <span>待填写</span>
+              <strong>{{ summary.pendingCount || 0 }}</strong>
+            </div>
+            <div class="metric-card filled">
+              <span>已填写</span>
+              <strong>{{ summary.filledCount || 0 }}</strong>
+            </div>
+            <div class="metric-card approved">
+              <span>已核定</span>
+              <strong>{{ summary.approvedCount || 0 }}</strong>
+            </div>
+          </div>
+          <div class="dashboard-grid">
+            <div class="panel">
+              <div class="panel-title">状态分布</div>
+              <div id="statusChart" class="chart"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-title">核算汇总</div>
+              <div class="workload-list">
+                <div><span>初核工作量</span><b>{{ money(summary.totalInitialWorkload) }} 人天</b></div>
+                <div><span>最终工作量</span><b>{{ money(summary.totalFinalWorkload) }} 人天</b></div>
+                <div><span>核减工作量</span><b>{{ money(summary.totalReductionWorkload) }} 人天</b></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section v-show="activeTab === 'demands'" class="content-section">
+          <div class="toolbar">
+            <el-select v-model="filters.status" clearable placeholder="状态" @change="loadDemands">
+              <el-option label="待填写" value="PENDING"></el-option>
+              <el-option label="已填写" value="FILLED"></el-option>
+              <el-option label="已核定" value="APPROVED"></el-option>
+            </el-select>
+            <el-input v-model.trim="filters.productManagerName" clearable placeholder="产品经理" @clear="loadDemands"></el-input>
+            <el-input v-model.trim="filters.businessSystem" clearable placeholder="归属系统" @clear="loadDemands"></el-input>
+            <el-button icon="el-icon-search" @click="loadDemands">查询</el-button>
+            <el-button v-if="isAdmin" type="primary" icon="el-icon-plus" @click="openDemandDialog()">新增需求</el-button>
+            <el-button v-if="isAdmin" icon="el-icon-download" @click="downloadTemplate">模板</el-button>
+            <el-upload v-if="isAdmin" class="upload-inline" action="/api/demands/import" :show-file-list="false" :http-request="importExcel">
+              <el-button icon="el-icon-upload2">导入</el-button>
+            </el-upload>
+            <el-button icon="el-icon-s-order" @click="exportExcel">导出</el-button>
+          </div>
+
+          <el-table :data="demands" stripe border class="data-table">
+            <el-table-column prop="requirementName" label="需求名称" min-width="180"></el-table-column>
+            <el-table-column prop="productManagerName" label="产品经理" width="110"></el-table-column>
+            <el-table-column prop="businessSystem" label="归属系统" width="120"></el-table-column>
+            <el-table-column prop="initialWorkload" label="初核" width="90"></el-table-column>
+            <el-table-column prop="finalWorkload" label="最终" width="90">
+              <template slot-scope="{row}">{{ row.finalWorkload == null ? '-' : row.finalWorkload }}</template>
+            </el-table-column>
+            <el-table-column prop="reductionWorkload" label="核减" width="90">
+              <template slot-scope="{row}">{{ row.reductionWorkload == null ? '-' : row.reductionWorkload }}</template>
+            </el-table-column>
+            <el-table-column prop="status" label="状态" width="100">
+              <template slot-scope="{row}">
+                <el-tag size="mini" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reminderCount" label="催办" width="70"></el-table-column>
+            <el-table-column label="操作" width="260" fixed="right">
+              <template slot-scope="{row}">
+                <el-button size="mini" icon="el-icon-edit-outline" @click="openFinalDialog(row)">填写</el-button>
+                <el-button v-if="isAdmin" size="mini" icon="el-icon-edit" @click="openDemandDialog(row)">编辑</el-button>
+                <el-button v-if="isAdmin && row.status === 'FILLED'" size="mini" type="success" @click="approve(row)">核定</el-button>
+                <el-button v-if="isAdmin" size="mini" type="warning" @click="remind(row)">催办</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
+
+        <section v-show="activeTab === 'reminders'" class="content-section">
+          <el-table :data="reminders" stripe border class="data-table">
+            <el-table-column prop="demandId" label="需求ID" width="90"></el-table-column>
+            <el-table-column prop="productManagerName" label="产品经理" width="120"></el-table-column>
+            <el-table-column prop="operatorName" label="操作人" width="120"></el-table-column>
+            <el-table-column prop="message" label="催办消息" min-width="260"></el-table-column>
+            <el-table-column prop="createdAt" label="时间" width="180"></el-table-column>
+          </el-table>
+        </section>
+
+        <section v-show="activeTab === 'users'" class="content-section">
+          <div class="toolbar">
+            <el-button type="primary" icon="el-icon-plus" @click="openUserDialog()">新增用户</el-button>
+          </div>
+          <el-table :data="users" stripe border class="data-table">
+            <el-table-column prop="username" label="用户名"></el-table-column>
+            <el-table-column prop="displayName" label="姓名"></el-table-column>
+            <el-table-column prop="role" label="角色">
+              <template slot-scope="{row}">{{ roleLabel(row.role) }}</template>
+            </el-table-column>
+            <el-table-column prop="enabled" label="启用" width="90">
+              <template slot-scope="{row}">
+                <el-switch v-model="row.enabled" @change="toggleUser(row)"></el-switch>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="120">
+              <template slot-scope="{row}">
+                <el-button size="mini" icon="el-icon-edit" @click="openUserDialog(row)">编辑</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
+      </main>
+
+      <el-dialog :title="demandForm.id ? '编辑需求' : '新增需求'" :visible.sync="demandDialogVisible" width="560px">
+        <el-form :model="demandForm" label-width="110px">
+          <el-form-item label="需求名称"><el-input v-model.trim="demandForm.requirementName"></el-input></el-form-item>
+          <el-form-item label="需求描述"><el-input type="textarea" v-model.trim="demandForm.requirementDescription"></el-input></el-form-item>
+          <el-form-item label="产品经理">
+            <el-select v-model="demandForm.productManagerId" placeholder="选择产品经理">
+              <el-option v-for="user in productManagers" :key="user.id" :label="user.displayName" :value="user.id"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="归属系统"><el-input v-model.trim="demandForm.businessSystem"></el-input></el-form-item>
+          <el-form-item label="初核工作量"><el-input-number v-model="demandForm.initialWorkload" :min="0" :step="0.5"></el-input-number></el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="demandDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="saveDemand">保存</el-button>
+        </span>
+      </el-dialog>
+
+      <el-dialog title="填写最终核定工作量" :visible.sync="finalDialogVisible" width="420px">
+        <el-form label-width="120px">
+          <el-form-item label="需求名称">{{ finalForm.requirementName }}</el-form-item>
+          <el-form-item label="最终工作量">
+            <el-input-number v-model="finalForm.finalWorkload" :min="0" :step="0.5"></el-input-number>
+          </el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="finalDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitFinal">提交</el-button>
+        </span>
+      </el-dialog>
+
+      <el-dialog :title="userForm.id ? '编辑用户' : '新增用户'" :visible.sync="userDialogVisible" width="480px">
+        <el-form :model="userForm" label-width="90px">
+          <el-form-item label="用户名"><el-input v-model.trim="userForm.username"></el-input></el-form-item>
+          <el-form-item label="密码"><el-input v-model.trim="userForm.password"></el-input></el-form-item>
+          <el-form-item label="姓名"><el-input v-model.trim="userForm.displayName"></el-input></el-form-item>
+          <el-form-item label="角色">
+            <el-select v-model="userForm.role">
+              <el-option label="产品经理" value="PRODUCT_MANAGER"></el-option>
+              <el-option label="开发管理员" value="DEV_ADMIN"></el-option>
+              <el-option label="系统管理员" value="SYS_ADMIN"></el-option>
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <span slot="footer">
+          <el-button @click="userDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="saveUser">保存</el-button>
+        </span>
+      </el-dialog>
+    </section>
+  </div>
+
+  <script src="/vendor/vue/vue.js"></script>
+  <script src="/vendor/element-ui/index.js"></script>
+  <script src="/vendor/axios/axios.min.js"></script>
+  <script src="/vendor/echarts/echarts.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

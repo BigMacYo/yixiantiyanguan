@@ -1,0 +1,15 @@
+{
+  "name": "yxtyg-web",
+  "version": "0.0.1",
+  "private": true,
+  "description": "一线体验官专项数据分析系统前端",
+  "scripts": {
+    "serve": "node server.js"
+  },
+  "dependencies": {
+    "axios": "0.27.2",
+    "echarts": "6.0.0",
+    "element-ui": "2.15.13",
+    "vue": "2.6.14"
+  }
+}
